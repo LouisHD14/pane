@@ -513,6 +513,9 @@ function knock(): boolean {
   return true;
 }
 
+/** App id -> the badge (data URL) the user cleared with "Clear notifications". */
+const clearedBadges = new Map<string, string>();
+
 /** Fills a (new or reused) app button with the app's current state. */
 function updateAppButton(b: HTMLElement, app: AppItem) {
   b.classList.add("app");
@@ -521,7 +524,11 @@ function updateAppButton(b: HTMLElement, app: AppItem) {
   else b.removeAttribute("aria-keyshortcuts");
   b.dataset.id = app.id;
   // The app's badge (unread count / dot) from its first window that has one, like the Windows taskbar.
-  const badged = app.windows.find((w) => w.badge);
+  // A badge the user cleared stays hidden until the app sets a different one (Windows lets no other program
+  // remove it; issue #23).
+  const own = app.windows.find((w) => w.badge);
+  if (clearedBadges.has(app.id) && clearedBadges.get(app.id) !== own?.badge) clearedBadges.delete(app.id);
+  const badged = clearedBadges.has(app.id) ? undefined : own;
   // Otherwise the notifications waiting in Windows' notification centre (or a Store app's badge), as a number.
   const note = badged ? "" : app.note;
   const noteText = note === "•" ? "new notifications" : note === "1" ? "1 notification" : `${note} notifications`;
@@ -602,8 +609,21 @@ function appMenu(app: AppItem): Item[] {
     const label = app.windows.length > 1 ? "Close all windows" : "Close window";
     items.push({ text: label, action: () => app.windows.forEach((w) => invoke("close_window", { hwnd: w.hwnd })) });
   }
-  // Notifications waiting for the app (Claude, Codex, Discord, …): issue #23.
-  if (app.note) items.push({ text: "Clear notifications", action: () => invoke("clear_notes", { id: app.id }) });
+  // Notifications waiting for the app (Claude, Codex, Discord, …): issue #23. Both the app's own badge and
+  // the count from Windows' notification centre.
+  const badge = app.windows.find((w) => w.badge)?.badge;
+  if (app.note || badge) {
+    items.push({
+      text: "Clear notifications",
+      action: () => {
+        if (badge) clearedBadges.set(app.id, badge);
+        invoke("clear_notes", { id: app.id });
+        // The badge goes at once; the count when Rust sends the list again.
+        const b = document.querySelector<HTMLElement>(`.app[data-id="${CSS.escape(app.id)}"]`);
+        if (b) updateAppButton(b, app);
+      },
+    });
+  }
   // Windows' own menu has these too (issue #26). Pinning lands in Pane only: Windows lets no program pin.
   items.push({ item: "Separator" });
   items.push(
