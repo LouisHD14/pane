@@ -36,7 +36,7 @@ type Item = MenuItemOptions | PredefinedMenuItemOptions;
 /** Widget and element switches hide their part with a class on <body> (it keeps updating, it's just not shown). */
 const WIDGETS = [
   "media", "claude", "codex", "usage", "weather", "docker",
-  "start", "tray", "network", "volume", "battery", "clock", "date", "awake", "desktops",
+  "start", "tray", "network", "volume", "battery", "clock", "date", "awake", "desktops", "notes",
 ] as const;
 let settings: Settings | null = null;
 /** The bar page's element order (arrange.ts); other pages have none. */
@@ -536,7 +536,8 @@ function updateAppButton(b: HTMLElement, app: AppItem) {
   b.classList.toggle("multi", n > 1);
   b.classList.toggle("active", app.windows.some((w) => w.active));
   // Asks for attention (FlashWindowEx) until the window is brought to front.
-  const flashing = app.windows.some((w) => w.flashing);
+  // shortcut: switching notifications off takes effect on the next apps update, fine since those come often.
+  const flashing = (settings?.show_notes ?? true) && app.windows.some((w) => w.flashing);
   // replay, not once: the badge's pop-in ending (animationend bubbles) would cut the pulses short.
   if (flashing && !b.classList.contains("flashing")) replay(b, "flash");
   b.classList.toggle("flashing", flashing);

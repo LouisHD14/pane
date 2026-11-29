@@ -165,7 +165,9 @@ body.no-battery .st-battery,
 body.no-date #date,
 body.no-clock #time,
 body.no-awake #awake,
-body.no-desktops #desktops {
+body.no-desktops #desktops,
+body.no-notes .app .badge,
+body.no-notes .app .notes {
   display: none !important;
 }
 

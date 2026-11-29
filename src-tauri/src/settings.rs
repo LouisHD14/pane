@@ -73,6 +73,8 @@ pub struct Settings {
     pub show_awake: bool,
     /// Virtual desktop dots on the bar (extras.rs).
     pub show_desktops: bool,
+    /// Notification badges, counts and the orange "asks for attention" blink on app icons (issue #31).
+    pub show_notes: bool,
     /// The user's own widget: a command run every `custom_seconds`, its first line shown on the bar. Empty: off.
     pub custom_command: String,
     pub custom_seconds: u32,
@@ -146,6 +148,7 @@ impl Default for Settings {
             wheel: true,
             show_awake: false,
             show_desktops: false,
+            show_notes: true,
             custom_command: String::new(),
             custom_seconds: 30,
             hide_delay_ms: 700,
@@ -187,6 +190,7 @@ impl Settings {
             "wheel" => &mut self.wheel,
             "show_awake" => &mut self.show_awake,
             "show_desktops" => &mut self.show_desktops,
+            "show_notes" => &mut self.show_notes,
             _ => return None,
         })
     }
@@ -317,6 +321,9 @@ mod tests {
         assert!(s.win_key && s.void_action == "none");
         assert!(s.fill, "square, side to side, like the Windows taskbar");
         assert!(s.wheel && !s.show_awake && !s.show_desktops && s.custom_command.is_empty(), "extras start off");
+        assert!(s.show_notes, "notification badges start on (issue #31)");
+        let mut off = s.clone();
+        assert!(off.apply("show_notes", &json!(false)).is_some() && !off.show_notes);
     }
 
     #[test]

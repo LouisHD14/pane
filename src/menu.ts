@@ -39,6 +39,8 @@ export type Settings = {
   /** Scroll on the volume icon / an app icon. */
   wheel: boolean;
   show_awake: boolean;
+  /** Badges, notification counts and the attention blink on app icons. */
+  show_notes: boolean;
   show_desktops: boolean;
   /** The user's own widget: a command and how often it runs (empty: off). */
   custom_command: string;
