@@ -1244,35 +1244,13 @@ fn popup(app: &AppHandle, label: &str) -> tauri::Result<WebviewWindow> {
     Ok(popup)
 }
 
-/// Opens the "hidden icons" popup above the arrow of the bar that asks. `client_x` is the arrow's
-/// centre in CSS pixels inside that bar.
+/// Opens the "hidden icons" popup above the arrow of the bar that asks (the arrow closes it again, like
+/// Windows' own). `client_x` is the arrow's centre in CSS pixels inside that bar. Its page measures itself and
+/// shows it (`fit_popup`): it used to be shown before the page had loaded, which on a slow PC left an empty
+/// popup that a click elsewhere didn't close, and its size was guessed, so it sat off-centre (issue #34).
 #[tauri::command]
 async fn open_overflow(app: AppHandle, window: WebviewWindow, client_x: f64) -> tauri::Result<()> {
-    let label = format!("overflow-{}", window.label());
-    let popup = match app.get_webview_window(&label) {
-        // Open already: the arrow closes it again, like Windows' own.
-        Some(open) if lock(&POPUPS_OPEN).contains(&label) && open.is_visible().unwrap_or(false) => {
-            close_popup(open);
-            return Ok(());
-        }
-        Some(popup) => popup,
-        None => popup(&app, &label)?,
-    };
-    popup_opened(&label);
-    // Grid of 40 px cells, 5 per row, 8 px padding (same as the CSS).
-    let count = tray::list().iter().filter(|t| !t.promoted).count().max(1);
-    let (cols, rows) = (count.min(5) as f64, count.div_ceil(5) as f64);
-    let scale = window.scale_factor()?;
-    let (w, h) = ((cols * 40.0 + 18.0) * scale, (rows * 40.0 + 18.0) * scale);
-    let bar = window.outer_position()?;
-    let x = bar.x as f64 + client_x * scale - w / 2.0;
-    let y = bar.y as f64 - h - 8.0 * scale;
-    popup.set_size(PhysicalSize::new(w.round() as u32, h.round() as u32))?;
-    popup.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))?;
-    popup.show()?;
-    popup.set_focus()?;
-    // A kept popup was hidden: its page plays the opening animation again.
-    popup.emit_to(label.as_str(), "popup-open", ())
+    open_fitted(&app, format!("overflow-{}", window.label()), client_x, true).await
 }
 
 /// Where a self-sizing popup (Pane menu, Docker) opens: the click's x in CSS px inside its bar, by popup label.

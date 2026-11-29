@@ -700,14 +700,13 @@ body.no-tray .tray-zone {
 }
 
 /* "Hidden icons" popup: glass grid above the arrow, icons drop in one after another. */
-body.overflow {
-  padding: 8px;
-  box-sizing: border-box;
-}
-
+/* The grid measures itself (main.ts overflowPage), so the padding is on it, not on the body. */
 .hidden-icons {
   flex-wrap: wrap;
-  max-width: 200px;
+  width: max-content;
+  max-width: 216px; /* 5 icons of 40 px + padding */
+  padding: 8px;
+  box-sizing: border-box;
   gap: 0;
 }
 
