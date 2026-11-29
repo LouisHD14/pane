@@ -1755,6 +1755,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_popup_kind_may_use_events() {
+        // Missing "agents-*" here left the Claude popup deaf to "popup-open": it only showed on its own 2 s timer.
+        let caps: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let windows: Vec<&str> = caps["windows"].as_array().unwrap().iter().filter_map(|w| w.as_str()).collect();
+        for kind in POPUP_KINDS {
+            assert!(windows.contains(&format!("{kind}-*").as_str()), "{kind}-* is missing in capabilities/default.json");
+        }
+    }
+
+    #[test]
     fn only_the_latest_open_of_a_popup_counts() {
         let first = opening("agents-test");
         assert!(latest("agents-test", first));
