@@ -21,7 +21,7 @@ mod weather;
 mod win;
 
 use std::os::windows::process::CommandExt;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -1270,6 +1270,22 @@ async fn open_overflow(app: AppHandle, window: WebviewWindow, client_x: f64) -> 
 /// Where a self-sizing popup (Pane menu, Docker) opens: the click's x in CSS px inside its bar, by popup label.
 static POPUP_X: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
 
+/// The number of each popup's latest open (`opening`), so a check started by an earlier open can tell.
+static POPUP_OPENS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+/// Counts one more open of `label` and returns its number.
+fn opening(label: &str) -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, SeqCst);
+    lock(&POPUP_OPENS).get_or_insert_with(HashMap::new).insert(label.to_string(), n);
+    n
+}
+
+/// True while `open` is still the latest open of `label`.
+fn latest(label: &str, open: u64) -> bool {
+    lock(&POPUP_OPENS).as_ref().and_then(|m| m.get(label)) == Some(&open)
+}
+
 /// Opens (or reopens a kept) popup that sizes itself: its page measures itself and calls `fit_popup`, which
 /// shows it. A kept page is told with "popup-open" to refresh and measure again.
 async fn open_fitted(app: &AppHandle, label: String, client_x: f64, toggle: bool) -> tauri::Result<()> {
@@ -1299,9 +1315,16 @@ async fn open_fitted(app: &AppHandle, label: String, client_x: f64, toggle: bool
     }
     // A page that never managed to show itself must not keep the bar up for good, nor swallow the next
     // right-click (0.9.0: an invisible menu stayed "open", so right-clicks only focused it).
+    let open = opening(&label);
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
+        // Opened again meanwhile: that open has its own check. Without this, the check of an earlier open hit a
+        // reopened popup that was still loading and destroyed it, so the Claude popup sometimes never came and
+        // the next hover had to build it anew (seen 2026-11-29: "the Claude pop-up is really slow").
+        if !latest(&label, open) {
+            return;
+        }
         let Some(w) = app.get_webview_window(&label) else {
             lock(&POPUPS_OPEN).retain(|l| *l != label);
             return;
@@ -1730,6 +1753,16 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_latest_open_of_a_popup_counts() {
+        let first = opening("agents-test");
+        assert!(latest("agents-test", first));
+        let again = opening("agents-test"); // hovered again within 5 s
+        assert!(!latest("agents-test", first), "the first open's check must leave the reopened popup alone");
+        assert!(latest("agents-test", again));
+        assert!(latest("menu-test", opening("menu-test")), "other popups are counted apart");
+    }
 
     #[test]
     fn low_memory_mode_only_adds_no_gpu() {
