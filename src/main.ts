@@ -602,6 +602,8 @@ function appMenu(app: AppItem): Item[] {
     const label = app.windows.length > 1 ? "Close all windows" : "Close window";
     items.push({ text: label, action: () => app.windows.forEach((w) => invoke("close_window", { hwnd: w.hwnd })) });
   }
+  // Notifications waiting for the app (Claude, Codex, Discord, …): issue #23.
+  if (app.note) items.push({ text: "Clear notifications", action: () => invoke("clear_notes", { id: app.id }) });
   // Windows' own menu has these too (issue #26). Pinning lands in Pane only: Windows lets no program pin.
   items.push({ item: "Separator" });
   items.push(
