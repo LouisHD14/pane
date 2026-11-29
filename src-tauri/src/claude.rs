@@ -95,7 +95,11 @@ fn limits() -> Result<ClaudeUsage, String> {
         Err(e) if e == "HTTP 429" => Err("Claude is rate-limiting the limits request (HTTP 429); trying again in 5 minutes".to_string()),
         other => other,
     }?;
-    parse(&body, plan)
+    // Logged here, not in parse: the tests call parse and must not write to the user's pane.log.
+    parse(&body, plan).inspect_err(|_| {
+        let root = serde_json::from_str(&body).unwrap_or_default();
+        crate::win::log(&format!("claude usage: unknown response shape {}", shape(&root)));
+    })
 }
 
 /// http::get errors are "HTTP <code>" / "network error ...", never header values.
@@ -165,10 +169,7 @@ fn parse(json: &str, plan: String) -> Result<ClaudeUsage, String> {
     let root: serde_json::Value = serde_json::from_str(json).map_err(|_| "bad response")?;
     let unused = || Limit { used_pct: 0.0, resets_at: None };
     match (window(&root["five_hour"]), window(&root["seven_day"])) {
-        (None, None) => {
-            crate::win::log(&format!("claude usage: unknown response shape {}", shape(&root)));
-            Err("bad response".into())
-        }
+        (None, None) => Err("bad response".into()),
         (f, s) => Ok(ClaudeUsage::Limits { five_hour: f.unwrap_or_else(unused), seven_day: s.unwrap_or_else(unused), plan }),
     }
 }

@@ -1054,6 +1054,18 @@ async fn unpin_app(app: AppHandle, id: String) {
     push_apps(&app);
 }
 
+/// "Clear notifications" on an app icon (issue #23): its notifications leave Windows' notification centre where
+/// Windows allows it; its count is hidden until a new one comes either way (notify.rs `clear`).
+#[tauri::command]
+async fn clear_notes(app: AppHandle, id: String) {
+    // Copied out first: notify::clear is a blocking WinRT call and push_apps takes this lock itself.
+    let key = lock(&LAST_APPS).as_ref().and_then(|all| all.values().flatten().find(|a| a.id == id).map(|a| a.note_key.clone()));
+    if let Some(key) = key.filter(|k| !k.is_empty()) {
+        notify::clear(&key);
+    }
+    push_apps(&app);
+}
+
 #[tauri::command]
 async fn get_media() -> Option<media::NowPlaying> {
     media::current()
@@ -1658,6 +1670,7 @@ fn main() {
             open_agents,
             pin_app,
             unpin_app,
+            clear_notes,
             get_sessions,
             open_docker_desktop,
             open_egg,

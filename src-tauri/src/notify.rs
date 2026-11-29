@@ -46,14 +46,38 @@ pub fn current() -> Notes {
     NOTES.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
-/// What an app's icon shows: the note of its own id or of one of its windows' AppUserModelIDs, "" for none.
-pub fn note_for<'a>(notes: &Notes, id: &'a str, aumids: impl IntoIterator<Item = &'a str>) -> String {
+/// Notes the user cleared that Windows kept (lowercased app id -> the note at that moment): hidden until the
+/// note changes (`watch` drops an entry once its note is different or gone).
+static CLEARED: Mutex<Option<Notes>> = Mutex::new(None);
+
+/// The app id (lowercased) a note was found under, and the note: its own id or one of its windows'
+/// AppUserModelIDs.
+pub fn note_key<'a>(notes: &Notes, id: &'a str, aumids: impl IntoIterator<Item = &'a str>) -> Option<(String, String)> {
     std::iter::once(id)
         .chain(aumids)
         .filter(|k| !k.is_empty())
-        .find_map(|k| notes.get(&k.to_lowercase()))
-        .cloned()
-        .unwrap_or_default()
+        .map(str::to_lowercase)
+        .find_map(|k| notes.get(&k).map(|v| (k, v.clone())))
+}
+
+/// What an app's icon shows ("" for none or cleared).
+pub fn note_for<'a>(notes: &Notes, id: &'a str, aumids: impl IntoIterator<Item = &'a str>) -> String {
+    let Some((key, note)) = note_key(notes, id, aumids) else { return String::new() };
+    let cleared = CLEARED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.get(&key) == Some(&note));
+    if cleared { String::new() } else { note }
+}
+
+/// "Clear notifications" on an app (issue #23): removes its notifications from Windows' notification centre
+/// where Windows lets another program do that, and hides its count until a new notification comes either way
+/// (Store badges can't be cleared from outside). Blocking WinRT call: never from the main thread.
+pub fn clear(key: &str) {
+    use windows::UI::Notifications::ToastNotificationManager;
+    if let Err(e) = ToastNotificationManager::History().and_then(|h| h.ClearWithId(&HSTRING::from(key))) {
+        crate::win::log(&format!("clear notifications: Windows refused ({e}), hiding the count instead"));
+    }
+    if let Some(note) = current().get(key) {
+        CLEARED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Notes::new).insert(key.to_string(), note.clone());
+    }
 }
 
 fn folder() -> Option<PathBuf> {
@@ -69,6 +93,9 @@ pub fn watch(changed: impl Fn() + Send + 'static) {
             let now = read(&dir.join("wpndatabase.db")).unwrap_or_default();
             let mut last = NOTES.lock().unwrap_or_else(|e| e.into_inner());
             if last.as_ref() != Some(&now) {
+                if let Some(c) = CLEARED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    c.retain(|k, v| now.get(k) == Some(v)); // a new note shows again
+                }
                 *last = Some(now);
                 drop(last);
                 changed();
@@ -243,6 +270,14 @@ mod tests {
         assert_eq!(note_for(&notes, "c:\\whatsapp.exe", ["", "WhatsApp!App"]), "3");
         assert_eq!(note_for(&notes, "WhatsApp!App", []), "3");
         assert_eq!(note_for(&notes, "c:\\other.exe", [""]), "");
+        assert_eq!(note_key(&notes, "c:\\whatsapp.exe", ["WhatsApp!App"]), Some(("whatsapp!app".into(), "3".into())));
+        // Cleared: hidden while the note stays the same, shown again when it changes.
+        CLEARED.lock().unwrap().get_or_insert_with(Notes::new).insert("whatsapp!app".into(), "3".into());
+        assert_eq!(note_for(&notes, "WhatsApp!App", []), "");
+        let mut more = notes.clone();
+        more.insert("whatsapp!app".into(), "4".into());
+        assert_eq!(note_for(&more, "WhatsApp!App", []), "4");
+        CLEARED.lock().unwrap().take();
     }
 
     /// Reads the real database of this PC (only counts are printed). `cargo test -- --ignored reads_this_pc`

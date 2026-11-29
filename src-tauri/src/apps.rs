@@ -49,6 +49,9 @@ pub struct AppItem {
     /// Notifications waiting in Windows' notification centre, or a Store app's badge ("3", "99+", "•"), "" if
     /// none (notify.rs). Shown when no window has its own overlay badge.
     pub note: String,
+    /// The app id the note was found under (notify.rs `note_key`), for "Clear notifications".
+    #[serde(skip)]
+    pub note_key: String,
 }
 
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -141,8 +144,9 @@ pub fn list(monitor: Option<RECT>) -> Vec<AppItem> {
     let notes = crate::notify::current();
     if !notes.is_empty() {
         for a in &mut items {
-            let aumids = wins.iter().filter(|w| a.windows.iter().any(|x| x.hwnd == w.hwnd)).map(|w| w.aumid.as_str());
-            a.note = crate::notify::note_for(&notes, &a.id, aumids);
+            let aumids: Vec<&str> = wins.iter().filter(|w| a.windows.iter().any(|x| x.hwnd == w.hwnd)).map(|w| w.aumid.as_str()).collect();
+            a.note = crate::notify::note_for(&notes, &a.id, aumids.iter().copied());
+            a.note_key = crate::notify::note_key(&notes, &a.id, aumids).map(|k| k.0).unwrap_or_default();
         }
     }
     items
@@ -170,7 +174,7 @@ fn group(pins: &[Pin], wins: &[Win], info: impl Fn(&Win) -> (String, String)) ->
     let pin_of = |w: &Win| pins.iter().position(|p| pin_matches(p, w));
     let mut items: Vec<AppItem> = pins
         .iter()
-        .map(|p| AppItem { id: p.id.clone(), name: p.name.clone(), icon: p.icon.clone(), pinned: true, windows: vec![], note: String::new() })
+        .map(|p| AppItem { id: p.id.clone(), name: p.name.clone(), icon: p.icon.clone(), pinned: true, windows: vec![], note: String::new(), note_key: String::new() })
         .collect();
     for w in wins {
         let at = match pin_of(w) {
@@ -183,7 +187,7 @@ fn group(pins: &[Pin], wins: &[Win], info: impl Fn(&Win) -> (String, String)) ->
                     None => {
                         let (name, icon) = info(w);
                         let name = if name.is_empty() { w.title.clone() } else { name };
-                        items.push(AppItem { id, name, icon, pinned: false, windows: vec![], note: String::new() });
+                        items.push(AppItem { id, name, icon, pinned: false, windows: vec![], note: String::new(), note_key: String::new() });
                         items.len() - 1
                     }
                 }
