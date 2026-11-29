@@ -79,7 +79,9 @@ static POPUPS_OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// hundred ms to build (on slower PCs much more), which made the menus feel slow; a kept one opens at once.
 /// Destroyed after `KEEP` unused (a hidden page holds ~30 MB) or right away in "Low memory mode".
 static POPUPS_KEPT: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
-const KEEP: Duration = Duration::from_secs(120);
+/// 5 min since 2026-11-29 (was 2): popups felt slow on a slower laptop (issue #23), where rebuilding a page takes
+/// seconds. shortcut: a fixed time; make it adapt (or a setting) if the extra ~30 MB per kept page matters.
+const KEEP: Duration = Duration::from_secs(300);
 /// The popup kinds a bar can have (label prefix).
 const POPUP_KINDS: [&str; 5] = ["overflow", "menu", "docker", "egg", "agents"];
 
