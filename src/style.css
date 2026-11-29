@@ -100,7 +100,7 @@ body.blend .bar {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 4px rgba(0, 0, 0, 0.2);
 }
 
-body.blend.light .bar {
+body.blend.light-bar .bar {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
@@ -137,14 +137,15 @@ body.tinted::before {
   opacity: 0.55;
 }
 
-/* Over light apps: dark text and icons. */
-body.light {
+/* Over light apps: dark text and icons, per widget (tint.ts `shade`). */
+.light {
   --text: rgba(0, 0, 0, 0.9);
   --text-dim: rgba(0, 0, 0, 0.62);
   --hover: rgba(0, 0, 0, 0.08);
   --press: rgba(0, 0, 0, 0.05);
   --glass: rgba(0, 0, 0, 0.06);
   --glass-border: rgba(0, 0, 0, 0.12);
+  color: var(--text); /* body resolves its own --text, so set it again here */
   color-scheme: light;
 }
 
@@ -672,6 +673,11 @@ body.no-tray .tray-zone {
   width: 16px;
   height: 16px;
   transition: transform 0.2s var(--spring);
+}
+
+/* White-only tray icons (drawn for a dark taskbar) turn dark on a light bar. */
+.light .tray-icon img.mono {
+  filter: brightness(0) opacity(0.85);
 }
 
 .tray-icon:hover img {
