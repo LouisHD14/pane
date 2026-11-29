@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isMono } from "./tint";
 
 export type TrayIcon = { id: string; tip: string; icon: string; promoted: boolean };
 
@@ -19,6 +20,7 @@ export function renderTray(box: HTMLElement, icons: TrayIcon[]) {
       const img = document.createElement("img");
       img.src = t.icon;
       img.alt = "";
+      img.onload = () => img.classList.toggle("mono", isMono(img));
       b.append(img);
       // Screen position in physical pixels, so the app opens its menu right at the icon.
       const send = (kind: "left" | "right" | "double", e: MouseEvent) =>
