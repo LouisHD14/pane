@@ -272,6 +272,10 @@ export async function settingsPage() {
           toggle("show_awake", "drink_coffee", "Keep-awake button", "While it's on, the PC and screen don't go to sleep."),
           toggle("show_desktops", "tab_desktop_multiple", "Virtual desktops", "A dot per desktop: click one to switch, or scroll over them."),
         ),
+        section(
+          "Notifications",
+          toggle("show_notes", "alert_badge", "Notification badges", "Unread counts and badges on app icons, and the orange blink when an app asks for attention."),
+        ),
       ],
     },
     {
