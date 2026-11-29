@@ -225,14 +225,20 @@ function previewPage() {
 /** Popup above the ^ arrow with the tray icons that aren't promoted to the bar. */
 function overflowPage() {
   document.body.classList.add("overflow");
-  document.body.replaceChildren(Object.assign(document.createElement("div"), { id: "hidden-icons", className: "hidden-icons" }));
+  const box = Object.assign(document.createElement("div"), { id: "hidden-icons", className: "hidden-icons" });
+  document.body.replaceChildren(box);
+  // Rust shows the popup once it knows the real size, centred over the arrow (only while it is open).
+  const fit = () => invoke("fit_popup", { width: box.offsetWidth, height: box.offsetHeight, centered: true });
   const show = (icons: TrayIcon[]) => {
-    renderTray($("hidden-icons"), icons.filter((t) => !t.promoted));
+    renderTray(box, icons.filter((t) => !t.promoted));
     // Icons drop in one after another when the popup opens.
-    [...$("hidden-icons").children].forEach((b, i) => ((b as HTMLElement).style.animationDelay = `${i * 25}ms`));
+    [...box.children].forEach((b, i) => ((b as HTMLElement).style.animationDelay = `${i * 25}ms`));
+    fit();
   };
-  invoke<TrayIcon[]>("get_tray").then(show);
+  const refresh = () => invoke<TrayIcon[]>("get_tray").then(show);
+  refresh();
   me.listen<TrayIcon[]>("tray", (e) => show(e.payload));
+  me.listen("popup-open", refresh); // a kept popup opened again
   window.addEventListener("focus", () => replay(document.body, "open"));
   // Close like a Windows flyout: when focus goes elsewhere (also when an app opens its tray menu).
   const close = closeOnBlur();
