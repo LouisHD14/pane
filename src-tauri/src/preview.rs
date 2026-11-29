@@ -146,7 +146,7 @@ const REVEAL_ANYWAY: Duration = Duration::from_millis(700);
 
 /// A closed popup is kept hidden this long for the next preview (a new page takes a few hundred ms to build,
 /// on slower PCs much more, which made previews feel slow); then it's destroyed (a hidden page holds ~30 MB).
-const KEEP: Duration = Duration::from_secs(120);
+const KEEP: Duration = Duration::from_secs(300); // 5 min since 2026-11-29, see main.rs KEEP (issue #23)
 
 /// The hidden popup kept for the next preview, and since when it is unused.
 struct Spare {
