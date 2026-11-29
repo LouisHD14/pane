@@ -146,28 +146,46 @@ fn expired(expires_at_ms: i64, now_ms: i64) -> bool {
     expires_at_ms <= now_ms
 }
 
-#[derive(Deserialize)]
-struct Response {
-    five_hour: Option<Window>,
-    seven_day: Option<Window>,
+/// One limit window, read leniently: `utilization` may be a number or a numeric string, and an unknown shape
+/// counts as missing instead of failing the whole response.
+fn window(v: &serde_json::Value) -> Option<Limit> {
+    let w = v.as_object()?;
+    let used = match w.get("utilization") {
+        Some(serde_json::Value::String(s)) => s.trim().trim_end_matches('%').parse().ok(),
+        Some(n) => n.as_f64().map(|n| n as f32),
+        None => None,
+    };
+    Some(Limit { used_pct: used.unwrap_or(0.0), resets_at: w.get("resets_at").and_then(|r| r.as_str()).map(String::from) })
 }
 
-#[derive(Deserialize)]
-struct Window {
-    /// Percent, 0-100.
-    utilization: Option<f32>,
-    resets_at: Option<String>,
-}
-
-fn limit(w: Window) -> Limit {
-    Limit { used_pct: w.utilization.unwrap_or(0.0), resets_at: w.resets_at }
-}
-
+/// The 5-hour and weekly windows. One of them missing (null on some plans: issue #23, the ULTRA plan showed no
+/// limits at all because both were required) counts as unused, 0 %. Neither there: an error, and the response's
+/// field names and types (never its values) go to pane.log so the new shape can be added.
 fn parse(json: &str, plan: String) -> Result<ClaudeUsage, String> {
-    let r = serde_json::from_str::<Response>(json).map_err(|_| "bad response")?;
-    match (r.five_hour, r.seven_day) {
-        (Some(f), Some(s)) => Ok(ClaudeUsage::Limits { five_hour: limit(f), seven_day: limit(s), plan }),
-        _ => Err("bad response".into()),
+    let root: serde_json::Value = serde_json::from_str(json).map_err(|_| "bad response")?;
+    let unused = || Limit { used_pct: 0.0, resets_at: None };
+    match (window(&root["five_hour"]), window(&root["seven_day"])) {
+        (None, None) => {
+            crate::win::log(&format!("claude usage: unknown response shape {}", shape(&root)));
+            Err("bad response".into())
+        }
+        (f, s) => Ok(ClaudeUsage::Limits { five_hour: f.unwrap_or_else(unused), seven_day: s.unwrap_or_else(unused), plan }),
+    }
+}
+
+/// Field names and value types of a JSON object, e.g. `{five_hour: null, seven_day: object}`; no values.
+fn shape(v: &serde_json::Value) -> String {
+    let kind = |v: &serde_json::Value| match v {
+        serde_json::Value::Null => "null",
+        serde_json::Value::Bool(_) => "bool",
+        serde_json::Value::Number(_) => "number",
+        serde_json::Value::String(_) => "string",
+        serde_json::Value::Array(_) => "array",
+        serde_json::Value::Object(_) => "object",
+    };
+    match v.as_object() {
+        Some(o) => format!("{{{}}}", o.iter().map(|(k, v)| format!("{k}: {}", kind(v))).collect::<Vec<_>>().join(", ")),
+        None => kind(v).to_string(),
     }
 }
 
@@ -275,6 +293,10 @@ mod tests {
         assert!(matches!(parse(idle, "max".into()), Ok(ClaudeUsage::Limits { five_hour: Limit { used_pct: 0.0, resets_at: None }, .. })));
         assert!(parse("{}", "pro".into()).is_err());
         assert!(parse(r#"{"five_hour":null,"seven_day":null}"#, "pro".into()).is_err());
+        // Only a weekly window (issue #23): shown, the 5-hour one as unused. Utilization as a string is read too.
+        let weekly = r#"{"five_hour":null,"seven_day":{"utilization":"41.5","resets_at":null}}"#;
+        assert!(matches!(parse(weekly, "ultra".into()), Ok(ClaudeUsage::Limits { five_hour: Limit { used_pct: 0.0, .. }, seven_day: Limit { used_pct: 41.5, .. }, .. })));
+        assert_eq!(shape(&serde_json::json!({"five_hour": null, "x": [1], "y": "secret"})), "{five_hour: null, x: array, y: string}");
     }
 
     #[test]
