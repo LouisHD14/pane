@@ -8,7 +8,7 @@
 //! no dependency) and read again only when Windows writes to that folder (ReadDirectoryChangesW, no polling).
 //! Only app ids, types and badge values are read; notification texts are never read, logged or sent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -174,7 +174,39 @@ fn read(db_path: &std::path::Path) -> Option<Notes> {
         sqlite3_finalize(stmt);
         sqlite3_close(db);
     }
-    Some(notes(&rows, filetime_now()))
+    let mut known = lock_badge_apps();
+    let known = known.get_or_insert_with(load_badge_apps);
+    let before = known.len();
+    let notes = notes(&rows, filetime_now(), known);
+    if known.len() != before {
+        save_badge_apps(known);
+    }
+    Some(notes)
+}
+
+/// Apps that set a Store badge at least once (lowercased ids). Their badge is their count: once they take it away
+/// (read in the app), the toasts they leave in the notification centre must not bring a number back (WhatsApp
+/// showed "2" with nothing unread, 2026-11-30). Kept in `badge-apps.txt`, so a restart doesn't forget them.
+static BADGE_APPS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn lock_badge_apps() -> std::sync::MutexGuard<'static, Option<HashSet<String>>> {
+    BADGE_APPS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn badge_apps_file() -> PathBuf {
+    crate::win::data_dir().join("badge-apps.txt")
+}
+
+fn load_badge_apps() -> HashSet<String> {
+    std::fs::read_to_string(badge_apps_file()).unwrap_or_default().lines().map(str::to_string).filter(|l| !l.is_empty()).collect()
+}
+
+fn save_badge_apps(apps: &HashSet<String>) {
+    let mut list: Vec<&str> = apps.iter().map(String::as_str).collect();
+    list.sort_unstable();
+    if std::fs::write(badge_apps_file(), list.join("\n")).is_err() {
+        crate::win::log("notification counts: can't save badge-apps.txt");
+    }
 }
 
 struct Row {
@@ -191,9 +223,11 @@ fn filetime_now() -> i64 {
     (unix.as_nanos() / 100) as i64 + 116_444_736_000_000_000
 }
 
-/// Rows -> notes. A Store badge says what the app itself counts (its unread messages), so it wins over the number
-/// of toasts; a badge of 0 or "none" clears it. Expired toasts are already gone from the notification centre.
-fn notes(rows: &[Row], now: i64) -> Notes {
+/// Rows -> notes. A Store badge says what the app itself counts (its unread messages), so for an app that ever set
+/// one (`badge_apps`, grown here) only the badge counts: 0, "none" or no badge row means nothing unread, whatever
+/// toasts are still in the notification centre. Other apps show their toasts' number. Expired toasts are already
+/// gone from the notification centre.
+fn notes(rows: &[Row], now: i64, badge_apps: &mut HashSet<String>) -> Notes {
     let mut toasts: HashMap<String, u32> = HashMap::new();
     let mut badges: Notes = HashMap::new();
     for r in rows {
@@ -202,14 +236,17 @@ fn notes(rows: &[Row], now: i64) -> Notes {
             "toast" if r.expires == 0 || r.expires > now => *toasts.entry(app).or_default() += 1,
             "badge" => {
                 if let Some(b) = badge(&r.payload) {
-                    badges.insert(app, b);
+                    badges.insert(app.clone(), b);
                 }
+                badge_apps.insert(app);
             }
             _ => {}
         }
     }
     for (app, n) in toasts {
-        badges.entry(app).or_insert_with(|| count(n));
+        if !badge_apps.contains(&app) {
+            badges.insert(app, count(n));
+        }
     }
     badges
 }
@@ -250,11 +287,27 @@ mod tests {
             row("Mail!App", "badge", r#"<badge value="newMessage"/>"#, 0),
             row("Mail!App", "tile", "", 0),
         ];
-        let n = notes(&rows, 100);
+        let mut known = HashSet::new();
+        let n = notes(&rows, 100, &mut known);
         assert_eq!(n.get("com.squirrel.discord.discord").map(String::as_str), Some("2"));
         assert_eq!(n.get("whatsapp!app").map(String::as_str), Some("7"));
         assert_eq!(n.get("mail!app").map(String::as_str), Some("•"));
         assert!(!n.contains_key("teams!app"));
+        assert!(known.contains("whatsapp!app") && known.contains("teams!app") && !known.contains("com.squirrel.discord.discord"));
+    }
+
+    #[test]
+    fn badge_apps_ignore_leftover_toasts() {
+        // Read in WhatsApp: it took its badge away, its toasts stay in the notification centre.
+        let rows = [row("WhatsApp!App", "toast", "", 0), row("WhatsApp!App", "toast", "", 0)];
+        let mut known = HashSet::from(["whatsapp!app".to_string()]);
+        assert!(notes(&rows, 100, &mut known).is_empty());
+        // A badge of 0 next to toasts: nothing unread either.
+        let rows = [row("Teams!App", "toast", "", 0), row("Teams!App", "badge", r#"<badge value="0"/>"#, 0)];
+        assert!(notes(&rows, 100, &mut HashSet::new()).is_empty());
+        // Never set a badge: the toasts count.
+        let rows = [row("WhatsApp!App", "toast", "", 0)];
+        assert_eq!(notes(&rows, 100, &mut HashSet::new()).get("whatsapp!app").map(String::as_str), Some("1"));
     }
 
     #[test]
