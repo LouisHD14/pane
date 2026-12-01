@@ -503,10 +503,7 @@ fn autohide_loop(app: AppHandle) {
         // Pressing the Windows key: the Start menu (or Search) is open, and the bar of its monitor comes up and
         // stays while it is, like Windows' own auto-hidden taskbar.
         let start = settings.win_key.then(win::start_menu).flatten();
-        let start_on = |m: RECT| start.is_some_and(|r| {
-            let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-            cx >= m.left && cx < m.right && cy >= m.top && cy < m.bottom
-        });
+        let start_on = |m: RECT| start.is_some_and(|r| win::centre_in(r, m));
         let delay = Duration::from_millis(settings.hide_delay_ms as u64);
         let mut changes = Vec::new();
         for bar in bars(&app).iter_mut() {
