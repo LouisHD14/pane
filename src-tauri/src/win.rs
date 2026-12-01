@@ -381,10 +381,15 @@ pub fn press(keys: &[VIRTUAL_KEY]) {
 /// or the topmost app window on that monitor. The second keeps a fullscreen video on one monitor fullscreen while
 /// the user clicks on another monitor (the bar used to come back over the video then, 2026-11-16).
 /// A maximized window doesn't count, also not with auto-hide on, where no edge is reserved and it covers the monitor.
+/// Not while the Start menu or Search is open on `monitor`: Windows' taskbar comes up with it over games too, and
+/// the game, still topmost below Start, kept the bar away (ideas.md, 2026-12-01).
 pub fn fullscreen_on(monitor: RECT) -> bool {
     let fg = unsafe { GetForegroundWindow() };
     if window_fullscreen(fg, monitor) {
         return true;
+    }
+    if start_menu().is_some_and(|r| centre_in(r, monitor)) {
+        return false;
     }
     let apps: Vec<(isize, RECT)> = crate::apps::taskbar_hwnds()
         .into_iter()
@@ -395,6 +400,12 @@ pub fn fullscreen_on(monitor: RECT) -> bool {
         })
         .collect();
     first_on(&apps, monitor).is_some_and(|h| h != fg.0 as isize && window_fullscreen(HWND(h as _), monitor))
+}
+
+/// The middle of `r` lies on monitor `m` (the monitor a window such as the Start menu belongs to).
+pub fn centre_in(r: RECT, m: RECT) -> bool {
+    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    cx >= m.left && cx < m.right && cy >= m.top && cy < m.bottom
 }
 
 /// The first (topmost) of `windows` (z-order, top first) that reaches into `monitor`.
@@ -606,6 +617,15 @@ mod tests {
         assert_eq!(first_on(&windows, left), Some(1));
         // Touching the edge isn't reaching in.
         assert_eq!(first_on(&[(4, RECT { left: -800, top: 0, right: 0, bottom: 600 })], main), None);
+    }
+
+    #[test]
+    fn start_menu_belongs_to_the_monitor_of_its_middle() {
+        let left = RECT { left: -2560, top: 0, right: 0, bottom: 1440 };
+        let main = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        // Start over a game on the main monitor, its shadow reaching a little onto the left one.
+        let start = RECT { left: -20, top: 600, right: 900, bottom: 1400 };
+        assert!(centre_in(start, main) && !centre_in(start, left));
     }
 
     #[test]
